@@ -1001,6 +1001,7 @@ async function connectPrinter() {
   return ready;
 }
 
+$('status').textContent = 'Version 8 ready';
 connectPrinter();
 
 function dateTime() {
@@ -1009,30 +1010,251 @@ function dateTime() {
   return `${p(d.getDate())}-${p(d.getMonth()+1)}-${String(d.getFullYear()).slice(-2)} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
-function directPrint(ticket, vehicle, time) {
-  printer.setPageFormat(1); // 58mm paper
-  printer.setAlignment(1);
-  printer.setTextSize(34);
-  printer.printText('Uthukottai\n');
-  printer.setTextSize(24);
-  printer.printText('Entry Receipt\n');
-  printer.printText('************************\n');
-  printer.setAlignment(0);
-  printer.printText(`Ticket No: ${ticket}\n`);
-  printer.printText('Vehicle Type: Lorry\n');
-  printer.printText(`Vehicle No: ${vehicle}\n`);
-  printer.printText(`In: ${time}\n`);
-  printer.setQrCodeSize(8);
-  printer.printQrCode(vehicle, 1);
-  printer.printAndFeedPaper(100);
+// Receipt la venumna indha rendu line ah maathikkalaam ('' na print aagaadhu)
+const OPERATOR_NAME = '';
+const FOOTER_TEXT = '';
+
+const PAPER_WIDTH = 384; // 58mm paper
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
 }
+
+// Vehicle number QR: keep the encoded data unchanged and draw the
+// classic black-square / white-background QR design from the reference.
+function makeVehicleQrDataURL(vehicle) {
+  const qr = QRCode.create(vehicle, { errorCorrectionLevel: 'M' });
+  const moduleCount = qr.modules.size;
+  const marginModules = 1;
+  const totalModules = moduleCount + marginModules * 2;
+  const outputSize = 320;
+  const canvas = document.createElement('canvas');
+  canvas.width = outputSize;
+  canvas.height = outputSize;
+
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, outputSize, outputSize);
+  ctx.fillStyle = '#000000';
+
+  // Draw each QR module as a crisp square. The QR matrix still contains
+  // exactly the vehicle number supplied by the existing form.
+  for (let row = 0; row < moduleCount; row++) {
+    for (let col = 0; col < moduleCount; col++) {
+      if (qr.modules.data[row * moduleCount + col]) {
+        const x1 = Math.floor(((col + marginModules) * outputSize) / totalModules);
+        const y1 = Math.floor(((row + marginModules) * outputSize) / totalModules);
+        const x2 = Math.ceil(((col + marginModules + 1) * outputSize) / totalModules);
+        const y2 = Math.ceil(((row + marginModules + 1) * outputSize) / totalModules);
+        ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+      }
+    }
+  }
+
+  return canvas.toDataURL('image/png');
+}
+
+// Receipt ah oru picture ah varaiyudhu (spacing, center, QR size ellam inga)
+async function buildReceiptImage(ticket, vehicle, time, qrUrl) {
+  const W = PAPER_WIDTH;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = 1400;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, W, canvas.height);
+  g.fillStyle = '#000000';
+  g.textBaseline = 'top';
+
+  const MONO = '"Courier New", Courier, monospace';
+  const SANS = 'Arial, Helvetica, sans-serif';
+  let y = 4;
+
+  function line(text, size, opts = {}) {
+    const bold = opts.bold ? 'bold ' : '';
+    const family = opts.mono ? MONO : SANS;
+    let s = size;
+    g.font = `${bold}${s}px ${family}`;
+    while (g.measureText(text).width > W - 12 && s > 10) {
+      s -= 1;
+      g.font = `${bold}${s}px ${family}`;
+    }
+    const w = g.measureText(text).width;
+    const x = opts.center ? (W - w) / 2 : 6;
+    g.fillText(text, x, y);
+    y += s + (opts.gap === undefined ? 3 : opts.gap);
+  }
+
+  const stars = '*'.repeat(30);
+
+  line('Uthukottai', 26, { center: true, mono: true, bold: true });
+  line('Entry Receipt', 22, { center: true, mono: true });
+  if (OPERATOR_NAME) line(OPERATOR_NAME, 22, { center: true, mono: true });
+  line(stars, 20, { center: true, mono: true });
+  line(`Ticket No #: ${ticket}`, 20, { mono: true });
+  line('Vehicle Type: HSV', 30, { bold: true, gap: 2 });
+  line(`Vehicle #: ${vehicle}`, 30, { bold: true, gap: 2 });
+  line(`In:${time}`, 30, { bold: true, gap: 8 });
+
+  const qr = await loadImage(qrUrl);
+  g.imageSmoothingEnabled = false;
+  g.drawImage(qr, Math.round((W - qr.width) / 2), y);
+  y += qr.height + 4;
+
+  line(stars, 20, { center: true, mono: true });
+  if (FOOTER_TEXT) line(FOOTER_TEXT, 22, { center: true, mono: true });
+  y += 6;
+
+  const out = document.createElement('canvas');
+  out.width = W;
+  out.height = y;
+  out.getContext('2d').drawImage(canvas, 0, 0);
+  return out.toDataURL('image/png');
+}
+
+// Picture is not print , text print backup
+function directPrintText(ticket, vehicle, time) {
+  printer.setPageFormat(1);
+  printer.setAlignment(1);
+  printer.setTextSize(28);
+  printer.printText('Uthukottai');
+  printer.setTextSize(24);
+  printer.printText('Entry Receipt');
+  printer.setAlignment(0);
+  printer.setTextSize(22);
+  printer.printText(`Ticket No #: ${ticket}`);
+  printer.setTextSize(30);
+  printer.setTextStyle(1);
+  printer.printText('Vehicle Type: HSV');
+  printer.printText(`Vehicle #: ${vehicle}`);
+  printer.printText(`In:${time}`);
+  printer.setTextStyle(0);
+  printer.setQrCodeSize(9);
+  printer.printQrCode(vehicle, 1);
+  printer.printAndFeedPaper(30);
+}
+
+async function directPrint(ticket, vehicle, time, qrUrl) {
+  try {
+    const img = await buildReceiptImage(ticket, vehicle, time, qrUrl);
+    await printer.printSingleBitmap(img, 1);
+    printer.printAndFeedPaper(30);
+  } catch (error) {
+    console.error(error);
+    directPrintText(ticket, vehicle, time);
+  }
+}
+
+// ---------- Entries list (Disappears after 24 hours) ----------
+const STORE_KEY = 'uthukottai-entries';
+const KEEP_MS = 24 * 60 * 60 * 1000;
+
+function loadEntries() {
+  try {
+    const all = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
+    const cutoff = Date.now() - KEEP_MS;
+    const fresh = all.filter(e => e && e.ts > cutoff);
+    if (fresh.length !== all.length) {
+      localStorage.setItem(STORE_KEY, JSON.stringify(fresh));
+    }
+    return fresh;
+  } catch (error) {
+    return [];
+  }
+}
+
+function saveEntry(entry) {
+  try {
+    const list = loadEntries();
+    list.unshift(entry);
+    localStorage.setItem(STORE_KEY, JSON.stringify(list));
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+const entriesBox = document.createElement('section');
+entriesBox.style.cssText =
+  'margin:16px 0;padding:12px;border:1px solid rgba(128,128,128,.4);border-radius:8px;';
+const entriesTitle = document.createElement('h3');
+entriesTitle.style.cssText = 'margin:0 0 10px;font-size:16px;';
+const entriesSearch = document.createElement('input');
+entriesSearch.type = 'text';
+entriesSearch.placeholder = 'Search Vehicle number';
+entriesSearch.autocomplete = 'off';
+entriesSearch.autocapitalize = 'characters';
+entriesSearch.style.cssText =
+  'width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font-size:16px;';
+const entriesList = document.createElement('div');
+entriesBox.append(entriesTitle, entriesSearch, entriesList);
+const panelEl = document.querySelector('.panel');
+if (panelEl) panelEl.after(entriesBox);
+else document.body.append(entriesBox);
+
+async function reprint(entry) {
+  try {
+    const qrUrl = makeVehicleQrDataURL(entry.vehicle);
+    if (await connectPrinter()) {
+      await directPrint(entry.ticket, entry.vehicle, entry.time, qrUrl);
+      $('status').textContent = 'Reprint';
+    } else {
+      $('status').textContent = '2: Print service is Not Connected ';
+    }
+  } catch (error) {
+    $('status').textContent = 'Error: ' + error.message;
+  }
+}
+
+function renderEntries() {
+  const q = entriesSearch.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const all = loadEntries();
+  const list = q ? all.filter(e => e.vehicle.includes(q)) : all;
+  entriesTitle.textContent = `Today Vechile entries (24 Hrs): ${all.length}`;
+  entriesList.replaceChildren();
+
+  if (!list.length) {
+    const none = document.createElement('p');
+    none.textContent = 'No Data Found';
+    entriesList.append(none);
+    return;
+  }
+
+  list.forEach(entry => {
+    const row = document.createElement('div');
+    row.style.cssText =
+      'display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid rgba(128,128,128,.3);';
+    const info = document.createElement('div');
+    const plate = document.createElement('b');
+    plate.textContent = entry.vehicle;
+    const meta = document.createElement('div');
+    meta.style.cssText = 'font-size:13px;opacity:.75;';
+    meta.textContent = `${entry.time}  #${entry.ticket}`;
+    info.append(plate, meta);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Reprint';
+    btn.style.cssText = 'padding:8px 12px;font-size:14px;';
+    btn.addEventListener('click', () => reprint(entry));
+    row.append(info, btn);
+    entriesList.append(row);
+  });
+}
+
+entriesSearch.addEventListener('input', renderEntries);
+renderEntries();
+setInterval(renderEntries, 10 * 60 * 1000);
 
 async function makeReceipt() {
   const input = $('vehicle');
   const vehicle = input.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 
   if (!vehicle) {
-    $('status').textContent = 'Vehicle number enter pannunga';
+    $('status').textContent = 'Enter Vehicle number';
     input.focus();
     return;
   }
@@ -1045,17 +1267,16 @@ async function makeReceipt() {
   $('datetime').textContent = time;
 
   try {
-    $('qr').src = await QRCode.toDataURL(vehicle, {
-      width: 260,
-      margin: 1,
-      errorCorrectionLevel: 'M'
-    });
+    const qrUrl = makeVehicleQrDataURL(vehicle);
+    $('qr').src = qrUrl;
 
     if (await connectPrinter()) {
-      directPrint(ticket, vehicle, time);
+      await directPrint(ticket, vehicle, time, qrUrl);
+      saveEntry({ ticket, vehicle, time, ts: Number(ticket) });
+      renderEntries();
       $('status').textContent = 'Printing...';
     } else {
-      $('status').textContent = '2: Print service connect aagala';
+      $('status').textContent = '2: Print service is not connected';
     }
   } catch (error) {
     $('status').textContent = 'Error: ' + error.message;
@@ -1067,3 +1288,11 @@ $('submit').addEventListener('click', makeReceipt);
 $('vehicle').addEventListener('keydown', event => {
   if (event.key === 'Enter') makeReceipt();
 });
+
+// Register the PWA service worker (required for Chrome installation).
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' })
+      .catch((error) => console.error('Service worker registration failed:', error));
+  });
+}

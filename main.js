@@ -1007,8 +1007,8 @@ connectPrinter();
 // =====================================================================
 const SITE_NAME = 'Uthukottai';
 const OPERATOR_NAME = '';        // Example: 'Saravanan'  ('' na print aagaadhu)
-const VEHICLE_TYPE = 'HSV';
-const FOOTER_TEXT = '';          // Example: 'Thank you'   ('' na print aagaadhu)
+const VEHICLE_TYPE = 'HCV';
+const FOOTER_TEXT = 'Powered By Team Billing';          // Example: 'Thank you'   ('' na print aagaadhu)
 const PAPER_WIDTH = 384;         // 58mm paper
 
 // ---------------------------------------------------------------------
@@ -1024,7 +1024,7 @@ function dayCode(d = new Date()) {
   return `${String(d.getFullYear()).slice(-2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}`;
 }
 
-// Ticket = yyMMdd + vehicle count (ovvoru naalum 001 la irundhu). Example: 261227001
+// Ticket = yyMMdd + vehicle count (ovvoru naalum 0001 la irundhu). Example: 2612270001
 const SEQ_KEY = 'uthukottai-seq';
 
 function peekTicket(d = new Date()) {
